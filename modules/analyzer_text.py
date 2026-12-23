@@ -18,9 +18,21 @@ import sys
 import numpy as np
 
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
-from config import USE_ML_FOR_TEXT
+import config
 
 _embedding_model = None
+
+
+def _use_ml():
+    """
+    Определяет текущий режим анализа в момент вызова, а не в момент импорта модуля.
+    Это позволяет переключать режим из интерфейса (чекбокс «Использовать ML»)
+    и из переменной окружения без перезапуска процесса.
+    """
+    env_value = os.getenv("USE_ML_FOR_TEXT")
+    if env_value is None:
+        return bool(config.USE_ML_FOR_TEXT)
+    return env_value.strip().lower() in ("1", "true", "yes", "on")
 
 
 def get_embedding_model():
@@ -29,7 +41,7 @@ def get_embedding_model():
     трансформерной модели RuBERT-tiny2.
     """
     global _embedding_model
-    if _embedding_model is None and USE_ML_FOR_TEXT:
+    if _embedding_model is None and _use_ml():
         try:
             from sentence_transformers import SentenceTransformer
             print(" Загрузка ML модели...")
@@ -64,12 +76,13 @@ def preprocess_sentences(text):
 
 def count_unique_sentences(articles_texts):
     """
-    Алгоритм классического посимвольного сравнения предложений (Baseline-метод).
-    Вычисляет долю предложений, отсутствующих в других статьях.
+    Алгоритм классического сравнения предложений (Baseline-метод).
+    Возвращает долю предложений статьи, которые не встречаются в других статьях
+    выборки (значение в диапазоне 0.0–1.0, сопоставимое со шкалой ML-метода).
     """
     all_sentences = [preprocess_sentences(text) for text in articles_texts]
 
-    unique_counts = []
+    unique_shares = []
     for i, sentences_i in enumerate(all_sentences):
         other_sentences = set()
         for j, sentences_j in enumerate(all_sentences):
@@ -77,9 +90,10 @@ def count_unique_sentences(articles_texts):
                 other_sentences.update(sentences_j)
 
         unique = sum(1 for sent in sentences_i if sent not in other_sentences)
-        unique_counts.append(unique)
+        total = len(sentences_i)
+        unique_shares.append(unique / total if total else 0.0)
 
-    return unique_counts
+    return unique_shares
 
 
 def calculate_uniqueness_ml(articles_texts):
@@ -108,7 +122,8 @@ def calculate_uniqueness_ml(articles_texts):
                 sim = np.dot(emb_i, emb_j)
                 similarities.append(sim)
         avg_sim = np.mean(similarities) if similarities else 0
-        uniqueness.append(1 - avg_sim)
+        # Ограничиваем 0…1: из-за погрешности float может выйти -0.00 или 1.0000001
+        uniqueness.append(max(0.0, min(1.0, 1 - avg_sim)))
 
     return uniqueness
 
@@ -120,7 +135,7 @@ def analyze_texts(articles):
     """
     texts = [art['text'] for art in articles]
 
-    if USE_ML_FOR_TEXT:
+    if _use_ml():
         print(" Используем ML для анализа текста...")
         unique_scores = calculate_uniqueness_ml(texts)
     else:

@@ -47,3 +47,6 @@ data/bot_chrome_profile/
 
 # Сгенерированный файл графа распространения
 data/propagation_graph.html
+
+# Кэш списка доменных зон (tldextract, офлайн-снимок)
+data/.tldextract_cache/

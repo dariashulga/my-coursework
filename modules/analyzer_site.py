@@ -1,9 +1,12 @@
 import requests
+import urllib3
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin, urlparse
 import sys
 import os
 import time
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
 from config import REQUEST_TIMEOUT, USER_AGENT
@@ -36,7 +39,7 @@ def analyze_domain(domain):
         features['has_https'] = ssl_data.get('has_ssl', False)
         features['age_days'] = whois_data.get('age_days') or 0
     except Exception as e:
-        print(f"   ⚠️ Ошибка получения Whois/SSL для {domain}: {e}")
+        print(f"   [!] Ошибка получения Whois/SSL для {domain}: {e}")
 
     # 2. Краулинг главной страницы для анализа контентных маркеров доверия
     urls_to_try = [f'https://{domain}', f'http://{domain}']
@@ -45,7 +48,9 @@ def analyze_domain(domain):
 
     for base_url in urls_to_try:
         try:
-            resp = requests.get(base_url, timeout=REQUEST_TIMEOUT,
+            # verify=False — как и в collector: часть региональных .by-сайтов отдаёт битую цепочку
+            # сертификатов, и при строгой проверке мы теряли бы контентные маркеры доверия
+            resp = requests.get(base_url, timeout=REQUEST_TIMEOUT, verify=False,
                                 headers={'User-Agent': USER_AGENT})
             if resp.status_code == 200:
                 html = resp.text
@@ -57,7 +62,7 @@ def analyze_domain(domain):
             continue
 
     if not html:
-        print(f"   ⚠️ Не удалось загрузить главную страницу {domain}, оцениваем по техническим метрикам.")
+        print(f"   [!] Не удалось загрузить главную страницу {domain}, оцениваем по техническим метрикам.")
         return compute_reliability_score(features, domain)
 
     soup = BeautifulSoup(html, 'html.parser')

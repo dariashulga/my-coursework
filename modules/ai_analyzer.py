@@ -57,16 +57,28 @@ def generate_ai_summary(text, max_sentences=3):
 
     # Оцениваем важность каждого предложения по наличию цифр, дат и заглавных букв
     scored_sentences = []
-    for sent in sentences:
+    for idx, sent in enumerate(sentences):
+        sent = sent.strip()
+        if not sent:
+            continue
         score = 0
         if any(char.isdigit() for char in sent):
             score += 3  # Предложения с цифрами и суммами важнее всего в расследованиях
         if len(sent.split()) > 5:
             score += 1
-        scored_sentences.append((score, sent))
+        scored_sentences.append((score, sent, idx))
 
-    # Сортируем по важности и берем топ предложения
-    scored_sentences.sort(key=lambda x: x[0], reverse=True)
-    top_sentences = [s[1] for s in scored_sentences[:max_sentences]]
+    if not scored_sentences:
+        return text
+
+    # Лид (первое предложение) сохраняем всегда, остальные места добираем по важности
+    picked = {0}
+    for _, _, idx in sorted(scored_sentences, key=lambda x: x[0], reverse=True):
+        if len(picked) >= max_sentences:
+            break
+        picked.add(idx)
+
+    # Возвращаем выбранные предложения в исходном порядке, а не в порядке убывания оценки
+    top_sentences = [sent for _, sent, idx in sorted(scored_sentences, key=lambda x: x[2]) if idx in picked]
 
     return " ".join(top_sentences)
