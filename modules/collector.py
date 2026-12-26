@@ -256,6 +256,39 @@ def extract_date_from_html(html, url):
     return extract_date_with_source(html, url)[0]
 
 
+def _decode_html_response(response):
+    """
+    Корректно декодирует HTML.
+
+    requests для `text/html` без charset в заголовке подставляет ISO-8859-1
+    (так требует HTTP), из-за чего кириллица превращается в «Ð...Â» (мойбейк).
+    Порядок: charset из Content-Type → <meta charset> → UTF-8 → windows-1251.
+    """
+    raw = response.content or b""
+    content_type = response.headers.get("Content-Type", "")
+    match = re.search(r'charset\s*=\s*["\']?([\w-]+)', content_type, re.I)
+    declared = match.group(1).lower() if match else None
+
+    if not declared and raw:
+        head = raw[:4096].decode("ascii", "ignore")
+        match = re.search(r'<meta[^>]+charset\s*=\s*["\']?\s*([\w-]+)', head, re.I)
+        if match:
+            declared = match.group(1).lower()
+
+    candidates = []
+    if declared:
+        candidates.append(declared)
+    candidates.extend(["utf-8", "windows-1251", "cp1251", "koi8-r"])
+
+    for encoding in candidates:
+        try:
+            return raw.decode(encoding)
+        except (LookupError, UnicodeDecodeError):
+            continue
+
+    return response.text
+
+
 def fetch_article(url, rss_date=None, source_domain=None):
     """
     Многоуровневый загрузчик контента. Скачивает тело статьи, очищает HTML-теги,
@@ -295,7 +328,7 @@ def fetch_article(url, rss_date=None, source_domain=None):
         meta_description = ""
 
         if resp.status_code == 200:
-            html_content = resp.text
+            html_content = _decode_html_response(resp)
 
             # Парсим контент через newspaper локально из готового HTML
             article = Article(url, config=config)
@@ -320,10 +353,10 @@ def fetch_article(url, rss_date=None, source_domain=None):
         # Модификация 1: Настройка жесткой фильтрации сайдбаров и блоков рекомендаций в trafilatura
         if not text or len(text) < 300:
             print(f"   [!] Мало текста через newspaper, пробую очищенный trafilatura...")
-            downloaded = trafilatura.fetch_url(url)
-            if downloaded:
+            if html_content:
                 text = trafilatura.extract(
-                    downloaded,
+                    html_content,
+                    url=url,
                     include_comments=False,  # Отсекаем блоки комментариев пользователей
                     include_tables=False,    # Отсекаем таблицы со спортивными результатами и курсами валют
                     no_fallback=True         # Запрещаем парсить всё подряд при разрушении DOM-структуры

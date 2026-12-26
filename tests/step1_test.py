@@ -68,6 +68,33 @@ for name, (html, url, expected_dt, expected_source) in cases.items():
 # Проверка реальных страниц по сети в офлайн-набор не входит: тесты должны
 # быть стабильными и не зависеть от доступности сайтов.
 
+# ---------------------------------------------------------------- 1.1 КОДИРОВКА HTML
+class FakeResponse:
+    """Имитирует requests.Response там, где важно только декодирование."""
+
+    def __init__(self, raw, content_type="text/html"):
+        self.content = raw
+        self.headers = {"Content-Type": content_type}
+        self.text = raw.decode("latin-1")  # как requests при отсутствии charset
+
+
+# UTF-8 без charset в заголовке, но с <meta charset> — именно этот случай давал «Ð...»
+utf8_no_header = '<meta charset="UTF-8"><title>В Гродно</title>'.encode("utf-8")
+decoded = collector._decode_html_response(FakeResponse(utf8_no_header))
+check("encoding:meta_utf8", "В Гродно" in decoded, decoded[:80])
+
+# windows-1251 без объявления — определяется перебором кодировок
+cp1251_no_meta = '<title>Привет</title>'.encode("cp1251")
+decoded = collector._decode_html_response(FakeResponse(cp1251_no_meta))
+check("encoding:cp1251_fallback", "Привет" in decoded, decoded[:80])
+
+# windows-1251, указанная в заголовке Content-Type
+cp1251_header = '<title>Привет</title>'.encode("windows-1251")
+decoded = collector._decode_html_response(
+    FakeResponse(cp1251_header, "text/html; charset=windows-1251")
+)
+check("encoding:header_charset", "Привет" in decoded, decoded[:80])
+
 # ---------------------------------------------------------------- 2. ДЕДУП
 original_fetch = collector.fetch_article
 fake_text = ("Сотрудники милиции в Гродно задержали курьера, который забрал у пенсионерки 54 тысячи рублей. "
