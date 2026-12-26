@@ -50,3 +50,6 @@ data/propagation_graph.html
 
 # Кэш списка доменных зон (tldextract, офлайн-снимок)
 data/.tldextract_cache/
+
+# Отчёты автотестов
+tests/*.json

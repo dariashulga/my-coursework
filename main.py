@@ -56,7 +56,7 @@ def main():
 
     print(f"   Найдено и раскрыто через Google: {len(google_res)} ссылок.")
 
-    print(" Сканирование Яндекс RSS...")
+    print(" Сканирование Яндекс.Поиска (экспериментальный канал)...")
     yandex_res = search_news_in_yandex(query)
     if len(yandex_res) > max_links:
         yandex_res = yandex_res[:max_links]
@@ -101,6 +101,7 @@ def main():
             'domain': art['domain'],
             'title': art['title'],
             'date': art['date'],
+            'date_source': art.get('date_source'),
             'reliability_score': art['reliability_score'],
             'uniqueness_score': art['unique_score'],
             'is_original_source': is_original,

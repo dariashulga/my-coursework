@@ -352,6 +352,11 @@ with st.sidebar:
     elif input_method == "Поиск по фразе":
         keyword = st.text_input("Ключевая фраза", key="keyword_input", placeholder="например: последний звонок Гродно")
         search_engine = st.selectbox("Поисковая система", ["Google News", "Яндекс Поиск", "Google + Яндекс"])
+        if "Яндекс" in search_engine:
+            st.caption("Яндекс — экспериментальный канал: его выдача часто требует капчу, а ссылки "
+                       "не содержат даты публикации (дата берётся со страницы статьи). "
+                       "На сервере в headless-режиме при капче результатов не будет. "
+                       "Основной канал — Google News RSS.")
 
         period_choice = st.selectbox("Период публикаций", list(PERIOD_PRESETS.keys()), index=3)
 

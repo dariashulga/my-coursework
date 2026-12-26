@@ -419,12 +419,28 @@ def _text_fingerprint(text):
     return normalized[:300] or None
 
 
+def _is_same_site(domain_a, domain_b):
+    """Один и тот же сайт с учётом поддоменов (m.example.by и example.by)."""
+    a = (domain_a or '').lower()
+    b = (domain_b or '').lower()
+    if a.startswith('www.'):
+        a = a[4:]
+    if b.startswith('www.'):
+        b = b[4:]
+    if not a or not b:
+        return False
+    return a == b or a.endswith('.' + b) or b.endswith('.' + a)
+
+
 def collect_articles_from_urls(google_news_items):
     """
     Загружает статьи по списку ссылок и убирает дубликаты:
     1) по URL;
-    2) по содержимому — одинаковый текст с разных адресов (перепечатка, AMP-версия,
-       один материал из Google и Яндекса) считается одной публикацией.
+    2) по содержимому — только в пределах одного сайта (AMP-версия, разные адреса
+       одной публикации, дубль из Google и Яндекса).
+
+    Перепечатки с разных доменов НЕ отбрасываются: это и есть цепочка
+    распространения, по которой определяется первоисточник.
     """
     articles = []
     seen_urls = set()
@@ -434,7 +450,7 @@ def collect_articles_from_urls(google_news_items):
             seen_urls.add(item['url'])
             unique_items.append(item)
 
-    seen_fingerprints = {}
+    seen_fingerprints = []  # список пар (отпечаток, домен)
     duplicates = 0
 
     for item in unique_items:
@@ -450,14 +466,19 @@ def collect_articles_from_urls(google_news_items):
             continue
 
         fingerprint = _text_fingerprint(data.get('text'))
-        if fingerprint and fingerprint in seen_fingerprints:
-            duplicates += 1
-            print(f"   Дубликат по содержимому: {data['domain']} совпадает с "
-                  f"{seen_fingerprints[fingerprint]}")
-            continue
-
         if fingerprint:
-            seen_fingerprints[fingerprint] = data['domain']
+            duplicate_of = None
+            for seen_fp, seen_domain in seen_fingerprints:
+                if seen_fp == fingerprint and _is_same_site(seen_domain, data['domain']):
+                    duplicate_of = seen_domain
+                    break
+
+            if duplicate_of:
+                duplicates += 1
+                print(f"   Дубликат по содержимому: {data['domain']} совпадает с {duplicate_of}")
+                continue
+
+            seen_fingerprints.append((fingerprint, data['domain']))
         articles.append(data)
 
     if duplicates:
