@@ -27,7 +27,7 @@ from modules.analyzer_text import analyze_texts
 from modules.aggregator import find_original_source
 from modules.news_search import (search_news_by_keyword, search_news_in_yandex,
                                  search_news_period_report)
-from modules.analyzer_infrastructure import analyze_infrastructure
+from modules.analyzer_infrastructure import analyze_infrastructure, get_ssl_and_ip_info
 from modules.graph_builder import build_propagation_graph
 from modules.ai_analyzer import extract_named_entities, generate_ai_summary
 from modules.investigator import investigate
@@ -529,6 +529,8 @@ if st.session_state.get('run_investigation'):
         'fingerprints': investigation.get('fingerprints') or [],
         'case_id': investigation.get('case_id'),
         'social_links': investigation.get('social_links') or [],
+        'manual_review': investigation.get('manual_review') or [],
+        'selection_stats': {},
         'seed': investigation.get('seed') or {},
         'analysis_keyword': None,
         'input_method_snapshot': 'Расследование',
@@ -637,7 +639,9 @@ if st.session_state.get('run_analysis'):
             st.info(f"Ссылок на соцсети и мессенджеры: {len(social_items)} — они показаны отдельным "
                     f"списком и не участвуют в выборе первоисточника.")
 
-        raw_articles = collect_articles_from_urls(web_items)
+        failures = []
+        raw_articles = collect_articles_from_urls(web_items, failures=failures)
+        loaded_count = len(raw_articles)
 
         if not raw_articles:
             st.error("Не удалось загрузить ни одной публикации. Проверьте ссылки или измените параметры поиска.")
@@ -672,6 +676,8 @@ if st.session_state.get('run_analysis'):
                 art['relevance_rate'] = 1.0
                 articles.append(art)
 
+        relevant_count = len(articles)
+
         cleaned_articles = []
         for art in articles:
             url_lower = art['url'].lower()
@@ -700,11 +706,29 @@ if st.session_state.get('run_analysis'):
             cleaned_articles.append(art)
 
         articles = cleaned_articles
+        selected_count = len(articles)
 
         missing_dates = sum(1 for a in articles if a.get('date_missing'))
         if missing_dates:
             st.warning(f"{missing_dates} публикаций без даты (обычно выдача Яндекса): они участвуют в анализе, "
                        f"но не могут претендовать на роль первоисточника.")
+
+        # Проблемные ссылки храним отдельно. Для их доменов проверяем TLS-сертификат,
+        # чтобы в списке ручной проверки была видна причина (блокировка, сертификат и т. п.).
+        if failures:
+            try:
+                tls_cache = {}
+                for item in failures:
+                    domain_name = item.get('domain') or ''
+                    if not domain_name:
+                        continue
+                    if domain_name not in tls_cache:
+                        tls_cache[domain_name] = get_ssl_and_ip_info(domain_name)
+                    ssl_info = tls_cache[domain_name] or {}
+                    if ssl_info and not ssl_info.get('has_ssl') and ssl_info.get('error'):
+                        item['tls_error'] = ssl_info['error']
+            except Exception as error:
+                print(f"[!] TLS-проверка проблемных ссылок недоступна: {error}")
 
         domain_scores = analyze_and_rate_domains(articles)
         for art in articles:
@@ -756,6 +780,13 @@ if st.session_state.get('run_analysis'):
             'analysis_period': period_label,
             'links_found': len(st.session_state.get('urls') or []),
             'search_stats': search_stats,
+            'selection_stats': {
+                'mode': method_snapshot,
+                'found': len(incoming_items),
+                'loaded': loaded_count,
+                'selected': selected_count,
+            },
+            'manual_review': failures,
             'run_analysis': False,
         })
 
@@ -778,6 +809,7 @@ if 'articles' in st.session_state:
     date_source = winner.get('date_source') or 'н/д'
     fingerprints = st.session_state.get('fingerprints') or []
     case_id = st.session_state.get('case_id')
+    selection_stats = st.session_state.get('selection_stats') or {}
 
     section_label("01", "Итог анализа")
     coverage_chip = ""
@@ -791,6 +823,12 @@ if 'articles' in st.session_state:
     case_chip = f'<span class="chip">Дело № <b>{case_id}</b></span>' if case_id else ""
     telegram_chip = (f'<span class="chip">Telegram-постов <b>{stats["telegram_posts"]}</b></span>'
                      if stats.get('telegram_posts') else "")
+    funnel_chip = ""
+    if selection_stats:
+        stage_label = "после фильтра" if selection_stats.get('mode') == "Поиск по фразе" else "в выборке"
+        funnel_chip = (f'<span class="chip">{selection_stats.get("found", 0)} найдено → '
+                       f'{selection_stats.get("loaded", 0)} загружено → '
+                       f'{selection_stats.get("selected", 0)} {stage_label}</span>')
 
     st.markdown(f"""
     <div class="verdict">
@@ -809,6 +847,7 @@ if 'articles' in st.session_state:
         {coverage_chip}
         {case_chip}
         {telegram_chip}
+        {funnel_chip}
       </div>
       <div style="margin-top:18px">
         <a href="{esc(winner['url'])}" target="_blank">Открыть публикацию →</a>
@@ -884,6 +923,53 @@ if 'articles' in st.session_state:
         if len(social_links) > 8:
             st.caption(f"Показаны первые 8 из {len(social_links)}. Остальные сохранены в JSON-отчёте.")
 
+    manual_review = st.session_state.get('manual_review') or []
+    if manual_review:
+        section_label("04", "Требуют ручной проверки")
+        st.caption(
+            "Эти ссылки не удалось разобрать автоматически — они не участвуют в выборе "
+            "первоисточника и графе. Причина может быть в блокировке, ошибке сертификата "
+            "или недоступности сайта. Содержимое системой не проверено; переход — на ваш риск."
+        )
+        with st.expander(f"Ссылки для ручной проверки ({len(manual_review)})", expanded=False):
+            review_rows = []
+            for item in manual_review:
+                moment = item.get('rss_date')
+                when = moment.strftime('%d.%m.%Y %H:%M') if hasattr(moment, 'strftime') else ''
+                review_rows.append({
+                    'Домен': item.get('domain') or '',
+                    'Причина': item.get('reason') or 'ошибка загрузки',
+                    'TLS': item.get('tls_error') or '',
+                    'Дата из RSS': when,
+                    'Ссылка': item.get('url') or '',
+                })
+            st.dataframe(
+                pd.DataFrame(review_rows),
+                use_container_width=True,
+                hide_index=True,
+                column_config={"Ссылка": st.column_config.LinkColumn("Ссылка")},
+            )
+            st.caption("Ссылки открываются вручную, в новой вкладке. Автоматически они не загружаются.")
+            txt_lines = []
+            for item in manual_review:
+                parts = [item.get('url') or '', item.get('domain') or '', item.get('reason') or '']
+                if item.get('tls_error'):
+                    parts.append(f"TLS: {item['tls_error']}")
+                txt_lines.append(' | '.join(part for part in parts if part))
+            col_txt, col_json = st.columns(2)
+            col_txt.download_button(
+                "Скачать ссылки (TXT)",
+                "\n".join(txt_lines),
+                file_name="manual_review_links.txt",
+                mime="text/plain",
+            )
+            col_json.download_button(
+                "Скачать список (JSON)",
+                json.dumps(manual_review, ensure_ascii=False, indent=2, default=str),
+                file_name="manual_review_links.json",
+                mime="application/json",
+            )
+
     tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
         "Первоисточник", "Граф", "Инфраструктура", "Рейтинг", "Уникальность", "Статьи",
     ])
@@ -929,6 +1015,8 @@ if 'articles' in st.session_state:
                 "case_id": case_id,
                 "fingerprints": fingerprints,
                 "social_links": social_links,
+                "manual_review": st.session_state.get('manual_review') or [],
+                "selection_stats": st.session_state.get('selection_stats') or {},
                 "search_stats": {k: v for k, v in stats.items() if k != 'articles'},
                 "articles": [
                     {

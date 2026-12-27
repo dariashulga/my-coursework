@@ -95,13 +95,32 @@ decoded = collector._decode_html_response(
 )
 check("encoding:header_charset", "Привет" in decoded, decoded[:80])
 
+# ---------------------------------------------------------------- 1.2 ПРОБЛЕМНЫЕ ССЫЛКИ
+class _FakeStatusResponse:
+    def __init__(self, status_code):
+        self.status_code = status_code
+
+
+_original_get = collector.requests.get
+collector.requests.get = lambda *args, **kwargs: _FakeStatusResponse(451)
+_failures = []
+try:
+    _failed_result = collector.fetch_article(
+        "https://news.zerkalo.io/accidents/143190.html", failures=_failures
+    )
+finally:
+    collector.requests.get = _original_get
+check("failures:http451",
+      _failed_result is None and len(_failures) == 1 and "451" in _failures[0].get("reason", ""),
+      _failures)
+
 # ---------------------------------------------------------------- 2. ДЕДУП
 original_fetch = collector.fetch_article
 fake_text = ("Сотрудники милиции в Гродно задержали курьера, который забрал у пенсионерки 54 тысячи рублей. "
              "Возбуждено уголовное дело по статье мошенничество.")
 
 
-def fake_fetch(url, rss_date=None, source_domain=None):
+def fake_fetch(url, rss_date=None, source_domain=None, failures=None):
     domain = url.split("//")[1].split("/")[0]
     return {
         'url': url, 'domain': domain, 'title': 'Одинаковый заголовок',

@@ -66,7 +66,7 @@ fake_articles = [
      'text': 'Сборная Беларуси выиграла турнир по хоккею.', 'date': datetime(2026, 11, 20, 12, 0),
      'date_source': 'url'},
 ]
-inv.collect_articles_from_urls = lambda items: list(fake_articles)
+inv.collect_articles_from_urls = lambda items, failures=None: list(fake_articles)
 inv.analyze_and_rate_domains = lambda articles: {
     a['domain']: {'vgr.by': 3, 'belta.by': 5, 'shum.by': 2}.get(a['domain'], 4) for a in articles
 }

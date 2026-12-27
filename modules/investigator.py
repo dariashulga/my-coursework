@@ -311,6 +311,7 @@ def investigate(seed_url=None, seed_text=None, seed_title=None, lookback_days=7,
                       '(цитаты, суммы и имена дают лучшие отпечатки) или укажите ссылку. '
                       'Для поиска по одному заголовку используйте режим «Поиск по фразе».',
             'infra': {}, 'graph_path': None, 'case_id': None,
+            'manual_review': [],
             'stats': {'elapsed_sec': round(time.time() - started_at, 1)},
         }
 
@@ -320,6 +321,7 @@ def investigate(seed_url=None, seed_text=None, seed_title=None, lookback_days=7,
             'seed': seed, 'fingerprints': [], 'articles': [], 'winner': None,
             'reason': 'Не удалось выделить отпечатки: текст слишком короткий или без цитат и деталей.',
             'infra': {}, 'graph_path': None, 'case_id': None,
+            'manual_review': [],
             'stats': {'elapsed_sec': round(time.time() - started_at, 1)},
         }
 
@@ -398,7 +400,8 @@ def investigate(seed_url=None, seed_text=None, seed_title=None, lookback_days=7,
 
     # --- 5. Загрузка статей
     report(f"Загружаю публикации ({len(web_links)})")
-    articles = collect_articles_from_urls(web_links)
+    manual_review_failures = []
+    articles = collect_articles_from_urls(web_links, failures=manual_review_failures)
 
     # Посты из Telegram добавляем как отдельные публикации: у них свой адрес, дата и текст
     existing_urls = {article['url'] for article in articles}
@@ -449,6 +452,7 @@ def investigate(seed_url=None, seed_text=None, seed_title=None, lookback_days=7,
                       'links_raw': len(raw_items), 'links_decoded': len(decoded),
                       'social_links': social_found},
             'social_links': social_found,
+            'manual_review': manual_review_failures,
         }
 
     # --- 6. Близость к затравке
@@ -574,6 +578,7 @@ def investigate(seed_url=None, seed_text=None, seed_title=None, lookback_days=7,
         'domain_scores': domain_scores,
         'case_id': case_id,
         'social_links': social_found,
+        'manual_review': manual_review_failures,
         'window': {'from': window_from, 'to': window_to},
         'stats': stats,
     }

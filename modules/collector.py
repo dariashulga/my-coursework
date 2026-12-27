@@ -289,14 +289,28 @@ def _decode_html_response(response):
     return response.text
 
 
-def fetch_article(url, rss_date=None, source_domain=None):
+def fetch_article(url, rss_date=None, source_domain=None, failures=None):
     """
     Многоуровневый загрузчик контента. Скачивает тело статьи, очищает HTML-теги,
     блокирует шум бесконечных новостных лент (Infinite Scroll) и валидирует временные метки.
 
     source_domain — домен издателя, известный из RSS (<source url="...">) ещё до дешифровки.
+    failures — необязательный список: в него добавляются ссылки, которые не удалось
+    разобрать (HTTP 451/403, таймаут, ошибка сервера и т. п.), с причиной — для
+    отдельного списка ручной проверки.
     """
     domain_lower = urlparse(url).netloc.lower()
+    failure_domain = domain_lower[4:] if domain_lower.startswith('www.') else domain_lower
+
+    def note_failure(reason):
+        if failures is not None:
+            failures.append({
+                'url': url,
+                'domain': failure_domain,
+                'reason': reason,
+                'rss_date': rss_date,
+                'source_domain': source_domain,
+            })
 
     # Фильтрация нетекстовых медиаплатформ для предотвращения смещения временных рамок анализа
     if any(video_service in domain_lower for video_service in ['youtube.com', 'youtu.be', 'vk.com', 'rutube.ru']):
@@ -348,6 +362,7 @@ def fetch_article(url, rss_date=None, source_domain=None):
                     date = html_date
         else:
             print(f"   [!] Ошибка HTTP {resp.status_code} для {url}")
+            note_failure(f"HTTP {resp.status_code}")
             return None
 
         # Модификация 1: Настройка жесткой фильтрации сайдбаров и блоков рекомендаций в trafilatura
@@ -414,6 +429,7 @@ def fetch_article(url, rss_date=None, source_domain=None):
                 print(f"   Короткая статья/заметка сохранена по заголовку: {domain}")
             else:
                 print(f"   [x] Слишком мало данных, пропускаем: {url}")
+                note_failure("не удалось извлечь текст публикации")
                 return None
 
         time.sleep(1)
@@ -423,6 +439,7 @@ def fetch_article(url, rss_date=None, source_domain=None):
 
         if "google.com" in domain:
             print(f"   [!] Ошибка: Ссылка осталась заблокированной Google. Пропускаем.")
+            note_failure("ссылка Google не раскрыта")
             return None
 
         return {
@@ -437,6 +454,7 @@ def fetch_article(url, rss_date=None, source_domain=None):
 
     except Exception as e:
         print(f" [x] Критическая ошибка загрузки {url}: {e}")
+        note_failure(f"{type(e).__name__}: {str(e)[:160]}")
         return None
 
 
@@ -465,7 +483,7 @@ def _is_same_site(domain_a, domain_b):
     return a == b or a.endswith('.' + b) or b.endswith('.' + a)
 
 
-def collect_articles_from_urls(google_news_items):
+def collect_articles_from_urls(google_news_items, failures=None):
     """
     Загружает статьи по списку ссылок и убирает дубликаты:
     1) по URL;
@@ -494,7 +512,7 @@ def collect_articles_from_urls(google_news_items):
         if not (url or '').strip():
             continue
 
-        data = fetch_article(url.strip(), rss_date=rss_date, source_domain=source_domain)
+        data = fetch_article(url.strip(), rss_date=rss_date, source_domain=source_domain, failures=failures)
         if not data:
             continue
 
