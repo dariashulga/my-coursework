@@ -138,7 +138,17 @@ def extract_fingerprints(text, title="", max_total=5):
     keywords = _title_keywords(title)
     keyword_suffix = (' ' + ' '.join(keywords)) if keywords else ''
 
+    # Ролевые слова Natasha иногда принимает за имена («человек», «водитель»).
+    # Как отпечаток они бесполезны — совпадут с любой другой новостью.
+    generic_persons = {
+        'человек', 'люди', 'мужчина', 'женщина', 'водитель', 'водительница',
+        'ребенок', 'ребёнок', 'дети', 'пенсионер', 'пенсионерка', 'девушка',
+        'пассажир', 'пассажирка', 'пешеход', 'житель', 'жительница',
+        'гражданин', 'гражданка', 'сотрудник', 'работник',
+    }
     for person in entities.get('persons', [])[:2]:
+        if person.strip().lower() in generic_persons:
+            continue
         if len(person.split()) >= 2 or len(person) >= 6:
             add('person', person, f'"{person}"{keyword_suffix}', 1)
 
@@ -460,6 +470,10 @@ def investigate(seed_url=None, seed_text=None, seed_title=None, lookback_days=7,
     for fingerprint in fingerprints:
         fingerprint['generic'] = fingerprint in generic
     distinguishing = specific or fingerprints
+    # «Сильные» отпечатки: заголовок, цитата, число, имя, организация/фраза.
+    # Одна только общая локация (улица/район) слишком легко совпадает с другой
+    # новостью, поэтому для попадания в цепочку её недостаточно.
+    strong_fingerprints = [fp for fp in distinguishing if fp.get('kind') != 'location']
 
     seed_for_compare = _clean(seed['text'])[:3000]
     seed_entities = _entities(seed['text'][:2000])
@@ -476,20 +490,24 @@ def investigate(seed_url=None, seed_text=None, seed_title=None, lookback_days=7,
 
         article['signals'] = _match_signals(distinguishing, body)
         article['signals_all'] = _match_signals(fingerprints, body)
+        article['strong_signals'] = _match_signals(strong_fingerprints, body)
 
         if article['similarity'] < similarity_threshold and not article['is_seed']:
             article['similarity'] = max(article['similarity'],
                                         _entity_overlap(seed_entities, body))
 
-    # В цепочку берём: затравку; статью с совпавшим различающим отпечатком;
-    # статью с двумя любыми отпечатками; либо текст с сильным пересечением (>= 0.3),
-    # даже если заголовок переписан — так ловятся рерайты без цитат.
+    # В цепочку берём: затравку; статью с совпавшим «сильным» отпечатком
+    # (заголовок, цитата, число, имя, организация); текст с очень сильным
+    # пересечением (>= 0.55) — так ловятся рерайты без цитат; либо текст с
+    # несколькими отпечатками (например, локация + общий) при умеренной
+    # похожести (>= 0.2). Одной только локации недостаточно: улица/район
+    # легко совпадает с другой новостью.
     similar = [
         article for article in articles
         if article.get('is_seed')
-        or article['signals'] >= 1
-        or article['signals_all'] >= 2
-        or article['similarity'] >= 0.45
+        or article.get('strong_signals', 0) >= 1
+        or article['similarity'] >= 0.55
+        or (article['signals_all'] >= 2 and article['similarity'] >= 0.2)
     ]
     if not similar:
         similar = [article for article in articles if article.get('is_seed')] or articles
