@@ -18,6 +18,7 @@ from bs4 import BeautifulSoup
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
 from config import REQUEST_TIMEOUT, USER_AGENT
 from modules.social_links import is_social
+from modules.time_utils import to_minsk_naive
 
 # Месяцы в родительном падеже — для разбора дат вида «20 ноября 2026»
 _RU_MONTHS = {
@@ -78,9 +79,7 @@ def _parse_date_string(raw):
     normalized = text.replace('Z', '+00:00')
     try:
         parsed = datetime.fromisoformat(normalized)
-        if parsed.tzinfo is not None:
-            parsed = parsed.astimezone().replace(tzinfo=None)
-        return parsed
+        return to_minsk_naive(parsed)
     except Exception:
         pass
 
@@ -434,8 +433,8 @@ def fetch_article(url, rss_date=None, source_domain=None, failures=None):
 
         time.sleep(1)
 
-        if date and hasattr(date, 'tzinfo') and date.tzinfo is not None:
-            date = date.replace(tzinfo=None)
+        if date:
+            date = to_minsk_naive(date)
 
         if "google.com" in domain:
             print(f"   [!] Ошибка: Ссылка осталась заблокированной Google. Пропускаем.")

@@ -27,6 +27,7 @@ from bs4 import BeautifulSoup
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
+from modules.time_utils import to_minsk_naive
 
 PREVIEW_URL = 'https://t.me/s/{channel}'
 POSTS_PER_PAGE = 20
@@ -123,7 +124,7 @@ def parse_posts(html, channel):
         if time_tag and time_tag.get('datetime'):
             try:
                 published_at = datetime.fromisoformat(time_tag['datetime'].replace('Z', '+00:00'))
-                published_at = published_at.astimezone().replace(tzinfo=None)
+                published_at = to_minsk_naive(published_at)
             except ValueError:
                 published_at = None
 

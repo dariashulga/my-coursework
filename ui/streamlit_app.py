@@ -33,6 +33,7 @@ from modules.ai_analyzer import extract_named_entities, generate_ai_summary
 from modules.investigator import investigate
 from modules.social_links import split_social
 from modules.social_search import search_social_by_phrase
+from modules.time_utils import to_minsk_naive
 
 warnings.filterwarnings("ignore", category=UserWarning)
 logging.getLogger("transformers").setLevel(logging.ERROR)
@@ -690,8 +691,7 @@ if st.session_state.get('run_analysis'):
                 continue
 
             if art.get('date'):
-                if getattr(art['date'], 'tzinfo', None) is not None:
-                    art['date'] = art['date'].replace(tzinfo=None)
+                art['date'] = to_minsk_naive(art['date'])
 
                 time_diff = abs((art['date'] - analysis_start_time).total_seconds())
                 art['is_date_fake'] = (time_diff < 120.0)
@@ -828,27 +828,32 @@ if 'articles' in st.session_state:
         stage_label = "после фильтра" if selection_stats.get('mode') == "Поиск по фразе" else "в выборке"
         funnel_chip = (f'<span class="chip">{selection_stats.get("found", 0)} найдено → '
                        f'{selection_stats.get("loaded", 0)} загружено → '
-                       f'{selection_stats.get("selected", 0)} {stage_label}</span>')
+                       f'{selection_stats.get("selected", 0)} {esc(stage_label)}</span>')
+
+    # Собираем все чипы в одну строку. Пустые необязательные плашки раньше
+    # оставляли пустые строки в HTML-блоке, из-за чего последний чип (воронка)
+    # мог выводиться как обычный текст с тегами.
+    chips_html = ''.join([
+        f'<span class="chip">Надёжность <b>{esc(winner.get("reliability_score", 1))}/5</b></span>',
+        f'<span class="chip">Уникальность <b>{winner.get("unique_score", 0.0):.2f}</b></span>',
+        f'<span class="chip">Опубликовано <b>{esc(winner_date)}</b></span>',
+        f'<span class="chip">Дата из <b>{esc(date_source)}</b></span>',
+        f'<span class="chip">Объём <b>{len(winner.get("text", ""))} симв.</b></span>',
+        f'<span class="chip">Период поиска <b>{esc(period_label)}</b></span>',
+        f'<span class="chip">Ссылок собрано <b>{esc(links_found)}</b></span>',
+        f'<span class="chip">Публикаций в выборке <b>{len(articles)}</b></span>',
+        coverage_chip,
+        case_chip,
+        telegram_chip,
+        funnel_chip,
+    ])
 
     st.markdown(f"""
     <div class="verdict">
       <span class="badge">Первоисточник</span>
       <h2>{esc(winner['title'])}</h2>
       <div class="dom">{esc(winner['domain'])}</div>
-      <div class="chips">
-        <span class="chip">Надёжность <b>{esc(winner.get('reliability_score', 1))}/5</b></span>
-        <span class="chip">Уникальность <b>{winner.get('unique_score', 0.0):.2f}</b></span>
-        <span class="chip">Опубликовано <b>{esc(winner_date)}</b></span>
-        <span class="chip">Дата из <b>{esc(date_source)}</b></span>
-        <span class="chip">Объём <b>{len(winner.get('text', ''))} симв.</b></span>
-        <span class="chip">Период поиска <b>{esc(period_label)}</b></span>
-        <span class="chip">Ссылок собрано <b>{esc(links_found)}</b></span>
-        <span class="chip">Публикаций в выборке <b>{len(articles)}</b></span>
-        {coverage_chip}
-        {case_chip}
-        {telegram_chip}
-        {funnel_chip}
-      </div>
+      <div class="chips">{chips_html}</div>
       <div style="margin-top:18px">
         <a href="{esc(winner['url'])}" target="_blank">Открыть публикацию →</a>
       </div>

@@ -5,6 +5,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
+from email.utils import parsedate_to_datetime
 from urllib.parse import quote, urlparse
 
 import requests
@@ -23,6 +24,7 @@ try:
     from modules import url_cache
 except ImportError:  # запуск из папки modules
     import url_cache
+from modules.time_utils import to_minsk_naive
 
 # Практический предел выдачи Google News RSS на один запрос — 100 позиций.
 # Порог «лента упёрлась в потолок»: при таком количестве результат почти наверняка обрезан.
@@ -84,12 +86,11 @@ def get_selenium_driver():
 
 
 def parse_rss_date(pub_date_str):
-    """Преобразует строковое представление даты из формата RSS XML структуры в объект datetime."""
+    """Преобразует дату RSS (обычно GMT) в локальное время Минска без tzinfo."""
     if not pub_date_str:
         return None
     try:
-        pub_date_str = pub_date_str.strip()
-        return datetime.strptime(pub_date_str, "%a, %d %b %Y %H:%M:%S %Z")
+        return to_minsk_naive(parsedate_to_datetime(pub_date_str.strip()))
     except Exception:
         try:
             return datetime.strptime(pub_date_str[:25].strip(), "%a, %d %b %Y %H:%M:%S")

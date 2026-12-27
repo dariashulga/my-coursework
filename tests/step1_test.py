@@ -65,6 +65,25 @@ for name, (html, url, expected_dt, expected_source) in cases.items():
         detail = f"получено {dt} ({source})"
     check(f"date:{name}", ok, detail)
 
+# Локальное время проекта — Минск (UTC+3). Переводим только даты с явной таймзоной;
+# naive-даты не сдвигаем, иначе поедут даты сайтов, которые уже отдают локальное время.
+from modules.news_search import parse_rss_date
+check(
+    "tz:iso_utc_to_minsk",
+    collector._parse_date_string("2026-12-24T14:21:19+00:00") == datetime(2026, 12, 24, 17, 21, 19),
+    collector._parse_date_string("2026-12-24T14:21:19+00:00"),
+)
+check(
+    "tz:iso_naive_unchanged",
+    collector._parse_date_string("2026-12-24 14:21:19") == datetime(2026, 12, 24, 14, 21, 19),
+    collector._parse_date_string("2026-12-24 14:21:19"),
+)
+check(
+    "tz:rss_gmt_to_minsk",
+    parse_rss_date("Sun, 27 Dec 2026 22:43:00 GMT") == datetime(2026, 12, 28, 1, 43, 0),
+    parse_rss_date("Sun, 27 Dec 2026 22:43:00 GMT"),
+)
+
 # Проверка реальных страниц по сети в офлайн-набор не входит: тесты должны
 # быть стабильными и не зависеть от доступности сайтов.
 
